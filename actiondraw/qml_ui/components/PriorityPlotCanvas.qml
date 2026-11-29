@@ -5,8 +5,13 @@ Rectangle {
     id: root
     property var tabModel: null
     property int selectedTabIndex: -1
+    property var dayPoints: null
+    property string selectedDayActivityId: ""
+    readonly property bool dayMode: dayPoints !== null
     property real minTimeHours: 1.01
     property real maxTimeHours: 12.0
+    readonly property real minTime: dayMode ? 1 : minTimeHours
+    readonly property real maxTime: dayMode ? 1440 : maxTimeHours
     property real minSubjectiveValue: 0.0
     property real maxSubjectiveValue: 10.0
     property real leftPadding: 58
@@ -16,6 +21,8 @@ Rectangle {
     signal pointPlanRequested(int tabIndex)
     signal pointClicked(int tabIndex)
     signal pointDoubleClicked(int tabIndex)
+    signal dayPointClicked(string activityId)
+    signal dayPointMoved(string activityId, int minutes, real value)
 
     radius: 12
     color: "#0f1e2b"
@@ -31,9 +38,9 @@ Rectangle {
         return Math.max(1, height - topPadding - bottomPadding)
     }
 
-    function toX(timeHours) {
-        var clamped = Math.max(minTimeHours, Math.min(maxTimeHours, timeHours))
-        var ratio = (clamped - minTimeHours) / (maxTimeHours - minTimeHours)
+    function toX(time) {
+        var clamped = Math.max(minTime, Math.min(maxTime, time))
+        var ratio = dayMode ? Math.log(clamped) / Math.log(maxTime) : (clamped - minTime) / (maxTime - minTime)
         return leftPadding + ratio * plotWidth()
     }
 
@@ -46,7 +53,7 @@ Rectangle {
     function fromX(xCoord) {
         var normalized = (xCoord - leftPadding) / plotWidth()
         normalized = Math.max(0, Math.min(1, normalized))
-        return minTimeHours + normalized * (maxTimeHours - minTimeHours)
+        return dayMode ? Math.pow(maxTime, normalized) : minTime + normalized * (maxTime - minTime)
     }
 
     function fromY(yCoord) {
@@ -71,8 +78,9 @@ Rectangle {
             ctx.strokeStyle = "#43637e"
             ctx.lineWidth = 1
 
+            var dayTicks = [1, 5, 15, 60, 240, 1440]
             for (var i = 0; i <= 5; ++i) {
-                var gx = left + (i / 5.0) * (right - left)
+                var gx = root.dayMode ? root.toX(dayTicks[i]) : left + (i / 5.0) * (right - left)
                 ctx.beginPath()
                 ctx.moveTo(gx, top)
                 ctx.lineTo(gx, bottom)
@@ -96,30 +104,40 @@ Rectangle {
             ctx.stroke()
 
             ctx.fillStyle = "#cfe7fa"
-            ctx.font = "12px Trebuchet MS"
-            ctx.fillText("Subjective value", 10, top + 12)
-            ctx.fillText("Time to complete (hours)", right - 138, height - 12)
-            ctx.fillText(root.minTimeHours.toFixed(2), left - 12, height - 24)
-            ctx.fillText(root.maxTimeHours.toFixed(1), right - 20, height - 24)
+            ctx.font = root.dayMode ? "12px sans-serif" : "12px Trebuchet MS"
+            ctx.fillText("Subjective value", root.dayMode ? left : 10, root.dayMode ? top - 9 : top + 12)
+            ctx.fillText(root.dayMode ? "Estimated time (minutes)" : "Time to complete (hours)", right - 138, height - 12)
+            if (root.dayMode) {
+                for (var tick of dayTicks) ctx.fillText(String(tick), root.toX(tick) - 9, height - 24)
+            } else {
+                ctx.fillText(root.minTimeHours.toFixed(2), left - 12, height - 24)
+                ctx.fillText(root.maxTimeHours.toFixed(1), right - 20, height - 24)
+            }
             ctx.fillText(root.minSubjectiveValue.toFixed(0), left - 34, bottom + 4)
             ctx.fillText(root.maxSubjectiveValue.toFixed(0), left - 34, top + 4)
         }
     }
 
     Repeater {
-        model: root.tabModel
+        model: root.dayMode ? root.dayPoints : root.tabModel
 
         delegate: Item {
             id: pointItem
-            objectName: "priorityPlotPoint_" + index
+            objectName: root.dayMode ? "dayPriorityPlotPoint_" + dayEntry.id : "priorityPlotPoint_" + index
+            property var dayEntry: root.dayMode ? modelData : null
+            property string pointName: root.dayMode ? dayEntry.name : model.name
             width: isTopPriority ? 24 : 14
             height: width
-            visible: model.includeInPriorityPlot !== false
-            property bool isSelected: index === root.selectedTabIndex
-            property int priorityRank: root.tabModel ? (root.tabModel.priorityRanks[index] || 0) : 0
-            property bool isTopPriority: priorityRank >= 1 && priorityRank <= 3
-            property real pointTime: model.priorityTimeHours || 1.01
-            property real pointValue: model.prioritySubjectiveValue || 0.0
+            visible: root.dayMode || model.includeInPriorityPlot !== false
+            property bool isSelected: root.dayMode ? dayEntry.id === root.selectedDayActivityId : index === root.selectedTabIndex
+            property int priorityRank: root.dayMode ? dayEntry.rank : root.tabModel ? (root.tabModel.priorityRanks[index] || 0) : 0
+            property bool isTopPriority: priorityRank >= 1 && (root.dayMode || priorityRank <= 3)
+            property real pointTime: root.dayMode ? dayEntry.minutes : (model.priorityTimeHours || 1.01)
+            property real pointValue: root.dayMode ? dayEntry.value : (model.prioritySubjectiveValue || 0.0)
+            function restorePosition() {
+                x = Qt.binding(function() { return root.toX(pointTime) - width / 2 })
+                y = Qt.binding(function() { return root.toY(pointValue) - height / 2 })
+            }
             x: root.toX(pointTime) - width / 2
             y: root.toY(pointValue) - height / 2
             z: isSelected ? 4 : (isTopPriority ? 3 : 2)
@@ -148,9 +166,12 @@ Rectangle {
             Rectangle {
                 id: pointLabel
                 visible: dragArea.containsMouse || dragArea.drag.active || pointItem.isSelected
-                anchors.bottom: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottomMargin: 6
+                readonly property bool belowPoint: root.dayMode && pointItem.y < height + 6
+                x: {
+                    var centered = (pointItem.width - width) / 2
+                    return root.dayMode ? Math.max(4 - pointItem.x, Math.min(centered, root.width - pointItem.x - width - 4)) : centered
+                }
+                y: belowPoint ? pointItem.height + 6 : -height - 6
                 width: Math.min(labelText.implicitWidth + 12, 180)
                 height: labelText.implicitHeight + 6
                 radius: 5
@@ -166,7 +187,7 @@ Rectangle {
                     anchors.rightMargin: 6
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
-                    text: model.name
+                    text: pointItem.pointName
                     color: "#e7f4ff"
                     font.pixelSize: 10
                     elide: Text.ElideRight
@@ -178,18 +199,26 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.OpenHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: root.dayMode ? Qt.LeftButton : Qt.LeftButton | Qt.RightButton
                 drag.target: pressedButtons === Qt.LeftButton ? pointItem : null
                 drag.minimumX: root.leftPadding - pointItem.width / 2
                 drag.maximumX: root.width - root.rightPadding - pointItem.width / 2
                 drag.minimumY: root.topPadding - pointItem.height / 2
                 drag.maximumY: root.height - root.bottomPadding - pointItem.height / 2
-                onPressed: function(mouse) { if (mouse.button === Qt.LeftButton) cursorShape = Qt.ClosedHandCursor }
+                onPressed: function(mouse) {
+                    if (mouse.button === Qt.LeftButton) cursorShape = Qt.ClosedHandCursor
+                    if (root.dayMode) root.dayPointClicked(pointItem.dayEntry.id)
+                }
                 onClicked: function(mouse) {
+                    if (root.dayMode) return
                     if (mouse.button === Qt.RightButton) root.pointPlanRequested(index)
                     else root.pointClicked(index)
                 }
-                onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) root.pointDoubleClicked(index) }
+                onDoubleClicked: function(mouse) { if (!root.dayMode && mouse.button === Qt.LeftButton) root.pointDoubleClicked(index) }
+                onCanceled: {
+                    cursorShape = Qt.OpenHandCursor
+                    if (root.dayMode) pointItem.restorePosition()
+                }
                 onReleased: function(mouse) {
                     if (mouse.button !== Qt.LeftButton) return
                     cursorShape = Qt.OpenHandCursor
@@ -197,7 +226,15 @@ Rectangle {
                     var centerY = pointItem.y + pointItem.height / 2
                     var newTime = root.fromX(centerX)
                     var newValue = root.fromY(centerY)
-                    if (root.tabModel && root.tabModel.setPriorityPoint)
+                    if (root.dayMode) {
+                        var minutes = Math.round(newTime)
+                        var value = Math.round(newValue * 10) / 10
+                        var moved = Math.abs(centerX - root.toX(pointItem.pointTime)) > 0.5
+                            || Math.abs(centerY - root.toY(pointItem.pointValue)) > 0.5
+                        if (moved && (minutes !== pointItem.pointTime || value !== pointItem.pointValue))
+                            root.dayPointMoved(pointItem.dayEntry.id, minutes, value)
+                        pointItem.restorePosition()
+                    } else if (root.tabModel && root.tabModel.setPriorityPoint)
                         root.tabModel.setPriorityPoint(index, newTime, newValue)
                     axisCanvas.requestPaint()
                 }
@@ -207,6 +244,10 @@ Rectangle {
                 visible: dragArea.containsMouse
                 delay: 300
                 text: {
+                    if (root.dayMode)
+                        return pointItem.pointName + "\nTime: " + pointItem.pointTime + " min"
+                            + "\nValue: " + pointItem.pointValue.toFixed(1)
+                            + "\nScore: " + pointItem.dayEntry.score.toFixed(2)
                     var score = model.priorityScore !== undefined ? model.priorityScore : 0.0
                     return model.name
                         + "\nTime: " + (model.priorityTimeHours || 0).toFixed(2) + "h"

@@ -23,6 +23,47 @@ Item {
     readonly property var singleDayGoals: filteredGoals.filter(function(g) {
         return g.startDate === g.endDate
     })
+    readonly property bool dayPrioritiesAvailable: !!(projectManager && projectManager.dayPriorityEntries)
+    property var agendaRanks: ({})
+    readonly property int rankedCount: Object.keys(agendaRanks).length
+    readonly property var orderedSingleDayGoals: rankedCount ? singleDayGoals.slice().sort(function(a, b) {
+        var unranked = rankedCount + 1
+        return (agendaRanks[a.id] || unranked) - (agendaRanks[b.id] || unranked) || calendar.compareGoals(a, b)
+    }) : singleDayGoals
+
+    function refreshAgendaRanks() {
+        var ranks = Object.create(null)
+        if (dayPrioritiesAvailable && agendaDate) {
+            var entries = projectManager.dayPriorityEntries(agendaDate)
+            for (var entry of entries) {
+                if (entry.rank) ranks[entry.id] = entry.rank
+            }
+        }
+        if (JSON.stringify(agendaRanks) !== JSON.stringify(ranks)) agendaRanks = ranks
+    }
+
+    function changeAgendaRank(day, activityId, rank) {
+        if (!projectManager.setDayPriorityRank(day, activityId, rank) || agendaDate !== day) return
+        for (var i = 0; i < singleDayRepeater.count; ++i) {
+            var row = singleDayRepeater.itemAt(i)
+            if (row && row.modelData.id === activityId) {
+                row.focusRankPicker()
+                break
+            }
+        }
+    }
+
+    onAgendaDateChanged: refreshAgendaRanks()
+    onDayPrioritiesAvailableChanged: refreshAgendaRanks()
+    Connections {
+        target: overview.dayPrioritiesAvailable ? overview.projectManager : null
+        function onDayPrioritiesChanged() {
+            overview.refreshAgendaRanks()
+            dayPriorityPlot.refresh()
+        }
+        function onDayPrioritiesReset() { dayPriorityPlot.close() }
+    }
+
     readonly property var multiDayGoals: filteredGoals.filter(function(g) {
         return g.startDate !== g.endDate
     })
@@ -77,6 +118,8 @@ Item {
         onActivityOpened: function(id) { overview.openGoal(id) }
     }
     onScheduledGoalsChanged: {
+        refreshAgendaRanks()
+        dayPriorityPlot.refresh()
         if (!savingCalendarRange && undoChange) {
             var changed = scheduledGoals.find(function(g) { return g.id === undoChange.id })
             if (!changed || changed.startDate !== undoChange.afterStart || changed.endDate !== undoChange.afterEnd) {
@@ -457,10 +500,15 @@ Item {
         x: Math.max(16, Math.min(anchorPoint.x, parent.width - width - 16))
         y: Math.max(16, Math.min(anchorPoint.y, parent.height - height - 16))
         padding: 8; focus: true
-        closePolicy: overview.agendaDrag ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: overview.agendaDrag || dayPriorityPlot.visible ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onClosed: { overview.cancelAgendaDrag(); if (anchorItem) anchorItem.forceActiveFocus() }
         background: Rectangle { color: "#21313d"; border.color: "#3b566a"; radius: 8 }
         contentItem: Item { id: popoverAgendaSlot }
+    }
+    DayPriorityPlot {
+        id: dayPriorityPlot
+        parent: Overlay.overlay
+        projectManager: overview.projectManager
     }
     Popup {
         id: planning; objectName: "planningOverlay"; parent: Overlay.overlay
@@ -541,9 +589,21 @@ Item {
             id: agendaRows
             width: agenda.availableWidth
             spacing: 4
-            Label {
-                text: overview.agendaDate || "All scheduled items"
-                color: "#e0e9ef"; font.bold: true
+            RowLayout {
+                width: parent.width
+                Label {
+                    Layout.fillWidth: true
+                    text: overview.agendaDate || "All scheduled items"
+                    color: "#e0e9ef"; font.bold: true
+                }
+                ToolButton {
+                    objectName: "openDayPriorityPlot"
+                    text: "Priority Plot"
+                    palette.buttonText: "#e0e9ef"
+                    visible: overview.dayPrioritiesAvailable && !!overview.agendaDate
+                    enabled: overview.singleDayGoals.length > 0
+                    onClicked: dayPriorityPlot.showDay(overview.agendaDate)
+                }
             }
             Label {
                 objectName: "calendarDeletionError"
@@ -567,7 +627,8 @@ Item {
                 color: "#9aafbd"
             }
             Repeater {
-                model: overview.singleDayGoals
+                id: singleDayRepeater
+                model: overview.orderedSingleDayGoals
                 delegate: agendaGoalDelegate
             }
             Component {
@@ -575,6 +636,8 @@ Item {
                 Rectangle {
                     id: goalRow
                     required property var modelData
+                    readonly property int priorityRank: overview.agendaRanks[modelData.id] || 0
+                    function focusRankPicker() { rankPicker.forceActiveFocus() }
                     width: agendaRows.width; height: 52
                     radius: 4; color: "#263744"
                     border.color: calendar.selectedGoalId === modelData.id ? "#7dbde8" : "transparent"
@@ -610,8 +673,39 @@ Item {
                                 calendar.showActivity(goalRow.modelData.id, point.x, point.y)
                             }
                         }
+                        ComboBox {
+                            id: rankPicker
+                            objectName: "dayPriorityRank_" + goalRow.modelData.id
+                            visible: overview.dayPrioritiesAvailable && !!overview.agendaDate
+                                && goalRow.modelData.startDate === overview.agendaDate
+                                && goalRow.modelData.endDate === overview.agendaDate
+                            Layout.preferredWidth: 72
+                            model: overview.rankedCount + (goalRow.priorityRank ? 1 : 2)
+                            palette.button: "#354e63"
+                            palette.buttonText: "#e0e9ef"
+                            palette.base: "#21313d"
+                            palette.window: "#21313d"
+                            palette.text: "#e0e9ef"
+                            Component.onCompleted: {
+                                currentIndex = Qt.binding(function() { return goalRow.priorityRank })
+                                popup.width = Qt.binding(function() { return Math.max(100, rankPicker.width) })
+                            }
+                            displayText: goalRow.priorityRank > 0 ? "#" + goalRow.priorityRank : "Rank"
+                            Accessible.name: "Daily priority for " + goalRow.modelData.name
+                            Accessible.description: goalRow.priorityRank > 0 ? "Rank " + goalRow.priorityRank : "Unranked"
+                            delegate: ItemDelegate {
+                                required property int index
+                                objectName: "dayPriorityChoice_" + goalRow.modelData.id + "_" + index
+                                width: ListView.view.width
+                                text: index === 0 ? "Unranked" : String(index)
+                                highlighted: rankPicker.highlightedIndex === index
+                            }
+                            onActivated: function(index) {
+                                Qt.callLater(overview.changeAgendaRank, overview.agendaDate, goalRow.modelData.id, index)
+                            }
+                        }
                         ToolButton {
-            palette.buttonText: "#e0e9ef";
+                            palette.buttonText: "#e0e9ef"
                             objectName: "goalActions_" + goalRow.modelData.id
                             text: "⋮"; Accessible.name: "Actions for " + goalRow.modelData.name
                             onClicked: goalActions.popup()
