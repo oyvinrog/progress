@@ -54,6 +54,7 @@ from progress_crypto import (
     yubikey_support_guidance,
 )
 from actiondraw.markdown_tab_clipboard import parse_tabs_from_clipboard_text
+from actiondraw.priorityplot.day import DayPriorities
 from actiondraw.priorityplot.model import (
     clamp_subjective_value,
     clamp_time_hours,
@@ -2545,6 +2546,8 @@ class ProjectManager(QObject):
     taskReminderDue = Signal(int, int, str, bool, arguments=["tabIndex", "taskIndex", "taskTitle", "sendNotification"])
     mindmapReminderDue = Signal(str, str, bool, arguments=["nodeId", "title", "sendNotification"])
     standaloneRemindersChanged = Signal()
+    dayPrioritiesChanged = Signal()
+    dayPrioritiesReset = Signal()
     standaloneReminderDue = Signal(str, bool, arguments=["title", "sendNotification"])
     dueReminder = Signal("QVariantMap", arguments=["reminder"])
     taskContractBreached = Signal(
@@ -2584,6 +2587,7 @@ class ProjectManager(QObject):
         self._recent_projects: List[str] = self._load_recent_projects()
         self._project_open_counts = self._load_project_open_counts()
         self._standalone_reminders: List[StandaloneReminder] = []
+        self._day_priorities = DayPriorities()
         self._due_reminders: Dict[str, Dict[str, Any]] = {}
         self.projectAccessEnding.connect(self._due_reminders.clear)
         self._navigation_back_stack: List[NavigationSnapshot] = []
@@ -2642,6 +2646,7 @@ class ProjectManager(QObject):
         self.workspaceMarkdownTabsChanged.emit()
         self.currentTabMarkdownTabsChanged.emit()
         self._standalone_reminders = []
+        self._reset_day_priorities()
 
         # Clear live models (drops references to Task/DiagramItem objects).
         self._task_model.clear()
@@ -2657,6 +2662,46 @@ class ProjectManager(QObject):
 
         # Force GC to reclaim the now-unreferenced objects promptly.
         gc.collect()
+
+    def _reset_day_priorities(self, payload=None):
+        self._day_priorities = DayPriorities(payload)
+        self.dayPrioritiesReset.emit()
+        self.dayPrioritiesChanged.emit()
+
+    def _day_priority_activities(self, day):
+        if not DayPriorities.valid_date(day):
+            return {}
+        goals = self._tab_model.scheduledGoals if self._tab_model is not None else []
+        return {goal['id']: goal['name'] for goal in goals + self.mindmap.plannedGoals
+                if goal['startDate'] == goal['endDate'] == day}
+
+    @Slot(str, result='QVariantList')
+    def dayPriorityEntries(self, day):
+        return self._day_priorities.entries(day, self._day_priority_activities(day))
+
+    @Slot(str, str, int, result=bool)
+    def setDayPriorityRank(self, day, activity_id, rank):
+        activities = self._day_priority_activities(day)
+        if activity_id in activities and self._day_priorities.set_rank(day, activities, activity_id, rank):
+            self.dayPrioritiesChanged.emit()
+            return True
+        return False
+
+    @Slot(str, str, int, float, result=bool)
+    def setDayPriorityPoint(self, day, activity_id, minutes, value):
+        if (activity_id in self._day_priority_activities(day)
+                and self._day_priorities.set_point(day, activity_id, minutes, value)):
+            self.dayPrioritiesChanged.emit()
+            return True
+        return False
+
+    @Slot(str, result=bool)
+    def applyDayPlotOrder(self, day):
+        activities = self._day_priority_activities(day)
+        if activities and self._day_priorities.apply_plot_order(day, activities):
+            self.dayPrioritiesChanged.emit()
+            return True
+        return False
 
     @Property(bool, notify=mindmapVisibleChanged)
     def mindmapVisible(self) -> bool:
@@ -4177,6 +4222,7 @@ class ProjectManager(QObject):
                 "workspace_markdown_tabs": normalize_editor_tabs(self._workspace_markdown_tabs, fallback_text=""),
                 "mindmap": self.mindmap.to_dict(),
                 "standalone_reminders": self._serialize_standalone_reminders(),
+                "day_priorities": self._day_priorities.to_dict(),
             }
 
         return {
@@ -4191,6 +4237,7 @@ class ProjectManager(QObject):
             "workspace_markdown_tabs": normalize_editor_tabs(self._workspace_markdown_tabs, fallback_text=""),
             "mindmap": self.mindmap.to_dict(),
             "standalone_reminders": self._serialize_standalone_reminders(),
+            "day_priorities": self._day_priorities.to_dict(),
         }
 
     def _serialize_project_payload(self, project_data: Dict[str, Any]) -> str:
@@ -4760,6 +4807,7 @@ class ProjectManager(QObject):
                                         priority_scoring=project_data.get("priority_scoring") or {})
 
             self.mindmap.load(project_data.get("mindmap"))
+            self._reset_day_priorities(project_data.get("day_priorities"))
             self.mindmap.migrate_causal_diagrams()
             self.mindmap.set_scope()
             self._setMindmapVisible(True)
