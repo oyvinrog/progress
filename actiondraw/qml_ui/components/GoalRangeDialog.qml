@@ -126,31 +126,79 @@ Dialog {
         objectName: "goalDatePicker"
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 320
+        width: Math.min(352, parent ? parent.width - 16 : 352)
         padding: 12
         modal: true
         focus: true
         property var targetField: null
-        property int year: 0
+        property string mode: ""
+        property string firstDay: ""
+        property string hoveredDay: ""
+        property string today: ""
+        property int year: 2000
         property int month: 0
-        function showFor(field) {
+        readonly property string previewDay: hoveredDay || firstDay
+        readonly property string rangeStart: firstDay ? (previewDay < firstDay ? previewDay : firstDay)
+            : mode === "reminder" ? reminderDay.text : startField.text
+        readonly property string rangeEnd: firstDay ? (previewDay > firstDay ? previewDay : firstDay)
+            : mode === "reminder" ? reminderDay.text : endField.text
+
+        function showFor(field, selectionMode) {
             targetField = field
-            var parts = field.text.split("-")
+            mode = selectionMode
+            firstDay = ""
+            hoveredDay = ""
+            today = Qt.formatDate(new Date(), "yyyy-MM-dd")
+            var parts = (mode === "reminder" || mode === "to" ? field.text : startField.text).split("-")
             year = Number(parts[0])
             month = Number(parts[1]) - 1
             open()
         }
         function changeMonth(offset) {
+            hoveredDay = ""
             var date = new Date(year, month + offset, 1)
             year = date.getFullYear()
             month = date.getMonth()
         }
-        function selectDay(day) {
-            targetField.text = year + "-" + ("0" + (month + 1)).slice(-2) + "-" + ("0" + day).slice(-2)
+        function selectDate(date) {
+            if (mode === "range" && !firstDay) {
+                firstDay = date
+                return
+            }
+            if (mode === "reminder") {
+                reminderDay.text = date
+            } else if (mode === "from") {
+                startField.text = date
+                if (date > endField.text) endField.text = date
+            } else if (mode === "to") {
+                endField.text = date
+                if (date < startField.text) startField.text = date
+            } else {
+                // ISO dates sort chronologically, even across months and years.
+                startField.text = firstDay && firstDay < date ? firstDay : date
+                endField.text = firstDay && firstDay > date ? firstDay : date
+            }
             close()
         }
         onClosed: { if (targetField && dialog.visible) targetField.forceActiveFocus() }
         contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                font.bold: true
+                text: datePicker.mode === "range"
+                    ? (datePicker.firstDay ? "Choose the other date" : "Choose the first date")
+                    : datePicker.mode === "from" ? "Choose a start date"
+                    : datePicker.mode === "to" ? "Choose an end date"
+                    : datePicker.mode === "reminder" ? "Choose a reminder date" : "Choose a single day"
+            }
+            Label {
+                visible: datePicker.mode === "range"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: datePicker.firstDay ? datePicker.rangeStart + "  –  " + datePicker.rangeEnd
+                                          : "Select two dates in either order"
+            }
             RowLayout {
                 Button { objectName: "goalDatePreviousMonth"; text: "‹"; Accessible.name: "Previous month"; onClicked: datePicker.changeMonth(-1) }
                 Label {
@@ -182,25 +230,88 @@ Dialog {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 36
                         Layout.preferredHeight: 32
-                        highlighted: validDay && datePicker.targetField
-                            && datePicker.targetField.text === datePicker.year + "-" + ("0" + (datePicker.month + 1)).slice(-2) + "-" + ("0" + day).slice(-2)
-                        Accessible.name: datePicker.year + "-" + (datePicker.month + 1) + "-" + day
-                        onClicked: datePicker.selectDay(day)
-                        Keys.onReturnPressed: datePicker.selectDay(day)
-                        Keys.onEnterPressed: datePicker.selectDay(day)
+                        readonly property string isoDate: validDay
+                            ? Qt.formatDate(new Date(datePicker.year, datePicker.month, day), "yyyy-MM-dd") : ""
+                        readonly property bool inRange: validDay && isoDate >= datePicker.rangeStart && isoDate <= datePicker.rangeEnd
+                        highlighted: validDay && (isoDate === datePicker.rangeStart || isoDate === datePicker.rangeEnd)
+                        hoverEnabled: true
+                        onHoveredChanged: {
+                            if (hovered) datePicker.hoveredDay = isoDate
+                            else if (datePicker.hoveredDay === isoDate) datePicker.hoveredDay = ""
+                        }
+                        background: Rectangle {
+                            radius: 5
+                            color: parent.highlighted ? palette.highlight
+                                : parent.inRange || parent.hovered ? Qt.tint(palette.button, Qt.alpha(palette.highlight, 0.24))
+                                : palette.button
+                            border.width: parent.visualFocus || parent.hovered ? 2 : parent.isoDate === datePicker.today ? 1 : 0
+                            border.color: parent.highlighted ? palette.highlightedText : palette.highlight
+                        }
+                        contentItem: Label {
+                            text: parent.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.bold: parent.highlighted || parent.isoDate === datePicker.today
+                            color: parent.highlighted ? palette.highlightedText : palette.buttonText
+                        }
+                        Accessible.name: isoDate
+                        onClicked: datePicker.selectDate(isoDate)
+                        Keys.onReturnPressed: datePicker.selectDate(isoDate)
+                        Keys.onEnterPressed: datePicker.selectDate(isoDate)
                     }
                 }
             }
-            Button { text: "Cancel"; onClicked: datePicker.close() }
+            RowLayout {
+                Button {
+                    objectName: "goalDateToday"
+                    text: "Today"
+                    onClicked: {
+                        var now = new Date()
+                        datePicker.year = now.getFullYear()
+                        datePicker.month = now.getMonth()
+                        datePicker.selectDate(Qt.formatDate(now, "yyyy-MM-dd"))
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Button { objectName: "goalDateCancel"; text: "Cancel"; onClicked: datePicker.close() }
+            }
         }
     }
     contentItem: ColumnLayout {
         TextField { id: nameField; objectName: "goalRangeName"; visible: !dialog.activityCard; Layout.fillWidth: true; placeholderText: "Goal name"; readOnly: !!dialog.goalId || !!dialog.nodeId }
         Label { visible: dialog.activityCard; text: nameField.text; Layout.fillWidth: true; wrapMode: Text.WordWrap; font.bold: true }
-        Label { text: "Start date (inclusive)" }
-        Button { id: startField; objectName: "goalRangeStart"; Layout.fillWidth: true; Accessible.name: "Choose start date: " + text; onClicked: datePicker.showFor(startField) }
-        Label { text: "End date (inclusive)" }
-        Button { id: endField; objectName: "goalRangeEnd"; Layout.fillWidth: true; Accessible.name: "Choose end date: " + text; onClicked: datePicker.showFor(endField) }
+        GridLayout {
+            columns: 2
+            Layout.fillWidth: true
+            Label { text: "From" }
+            Label { text: "To (inclusive)" }
+            Button {
+                id: startField
+                objectName: "goalRangeStart"
+                Layout.fillWidth: true
+                Accessible.name: "Choose start date: " + text
+                onClicked: datePicker.showFor(startField, "from")
+            }
+            Button {
+                id: endField
+                objectName: "goalRangeEnd"
+                Layout.fillWidth: true
+                Accessible.name: "Choose end date: " + text
+                onClicked: datePicker.showFor(endField, "to")
+            }
+            Button {
+                objectName: "goalPickRange"
+                text: "Pick range"
+                Layout.fillWidth: true
+                onClicked: datePicker.showFor(this, "range")
+            }
+            Button {
+                objectName: "goalPickSingle"
+                text: "Single day"
+                Layout.fillWidth: true
+                onClicked: datePicker.showFor(this, "single")
+            }
+        }
         CheckBox {
             id: remind
             objectName: "goalRangeRemind"
@@ -215,7 +326,7 @@ Dialog {
                 objectName: "goalReminderDate"
                 Layout.fillWidth: true
                 Accessible.name: "Choose reminder date: " + text
-                onClicked: datePicker.showFor(reminderDay)
+                onClicked: datePicker.showFor(reminderDay, "reminder")
             }
             Label { text: "at" }
             TextField {

@@ -468,5 +468,10 @@ Drag a goal bar to move its period, or drag its first/last edge to resize it.
 The preview shows the dates that will be saved on release; Escape cancels.
 Hover a month arrow during a drag to move across months. On smaller windows,
 scroll the calendar horizontally. **Edit Time Range** offers the same changes
-without dragging. Removing a time range does not delete the goal or change its
-Kanban placement, reminders, or notifications.
+without dragging. Choose **Pick range** and click two dates in either order,
+or use **Single day** to set both dates at once. **From** and **To** adjust
+one end of the range. If you move one past the other, both dates move to
+the selected day. Choose **Save** to apply the changes.
+
+Removing a time range does not delete the goal or change its Kanban placement,
+reminders, or notifications.
