@@ -125,6 +125,12 @@ use **Canvas** to switch to that goal's diagram. The goal's **Mindmap** control
 opens or starts its branch, while the sidebar **Mindmap** returns to the full
 project map. **Alt+Left** returns to the previous view.
 
+Choose **Focus** in the mindmap toolbar to open the current map or branch in
+a movable, resizable window without the project sidebar. You can keep several
+maps open, each with its own selection, search, pan, and zoom. Edits and
+undo/redo are shared across windows. Closing a Focus window leaves the
+project open.
+
 To reuse a goal's branch elsewhere, right-click a node, choose **Add goal…**, and
 search for the existing goal. The ↗ reference shows the same children, and edits
 made inside it appear everywhere that branch is used. **Remove goal reference**
