@@ -46,6 +46,31 @@ def project(app):
     return pm, tabs, tasks, diagram
 
 
+def test_windows_thought_title_contrast(app):
+    from actiondraw.mindmap_node_editor import _style_windows_title
+
+    controller = MindMapController()
+    editor = controller.node_editor()
+    title = editor.title
+    _style_windows_title(title)
+    title.setText('New thought')
+    title.selectAll()
+    selected = title.grab().toImage()
+    QTest.keyClicks(title, 'My idea')
+    assert title.text() == 'My idea'
+    typed = title.grab().toImage()
+
+    # Check the painted field, since a native style can ignore palette colors.
+    def row_colors(image):
+        return [image.pixelColor(x, image.height() // 2)
+                for x in range(image.width())]
+
+    assert editor.palette().highlight().color() in row_colors(selected)
+    colors = row_colors(typed)
+    assert colors.count(editor.palette().base().color()) > len(colors) // 2
+    assert any(color.lightness() > 180 for color in colors[5:-5])
+
+
 def thought(controller, text='Secret thought', note='Secret note'):
     controller.addThought(False)
     controller.editSelected(text, note)

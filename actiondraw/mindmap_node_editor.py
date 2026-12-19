@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 from hashlib import sha256
 import re
+import sys
 import uuid
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, QUrl
@@ -370,6 +371,28 @@ class NodeNote(Note):
             self.dialog.navigate(binding['target'])
 
 
+def _style_windows_title(title):
+    # A native Windows frame can paint a light fill despite the dark palette.
+    # Set the border too so Qt paints the entire field using our theme.
+    palette = title.palette()
+    title.setStyleSheet(f"""
+        QLineEdit {{
+            background-color: {palette.base().color().name()};
+            color: {palette.text().color().name()};
+            selection-background-color: {palette.highlight().color().name()};
+            selection-color: {palette.highlightedText().color().name()};
+            border: 1px solid {palette.placeholderText().color().name()};
+            border-radius: 4px;
+            padding: 5px 7px;
+        }}
+        QLineEdit:focus {{ border-color: {palette.link().color().name()}; }}
+    """)
+    font = title.font()
+    if 0 < font.pointSizeF() < 11:
+        font.setPointSizeF(11)
+        title.setFont(font)
+
+
 class MindMapNodeEditor(QDialog):
     def __init__(self, controller):
         super().__init__()
@@ -378,7 +401,9 @@ class MindMapNodeEditor(QDialog):
         self.setWindowTitle('Thought and notes')
         self.setPalette(build_actiondraw_palette())
         self.setModal(True)
-        self.title = QLineEdit()
+        self.title = QLineEdit(self)
+        if sys.platform == 'win32':
+            _style_windows_title(self.title)
         self.title.setObjectName('mindmapNodeTitle')
         self.title.setPlaceholderText('Thought')
         self.title.setAccessibleName('Thought')
