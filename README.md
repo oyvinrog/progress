@@ -406,6 +406,18 @@ pip install -e ".[dev]"
 actiondraw
 ```
 
+Some Linux desktops, especially on Wayland, use the installed launcher to
+find the app switcher icon. The Debian package includes it. If you run from
+source and see a generic icon, run these commands from the repository root
+with the virtual environment active, then restart ActionDraw.
+
+```bash
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 actiondraw/qml_ui/icons/actiondraw.png "$data_dir/icons/hicolor/256x256/apps/actiondraw.png"
+mkdir -p "$data_dir/applications"
+sed "s|^Exec=.*|Exec=\"$(command -v python)\" -m actiondraw|" packaging/actiondraw.desktop > "$data_dir/applications/actiondraw.desktop"
+```
+
 Run the tests with `python -m pytest`.
 
 The mindmap screenshots are captures of the actual QML interface with fictional

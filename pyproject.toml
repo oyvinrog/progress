@@ -57,6 +57,6 @@ packages = ["actiondraw", "actiondraw.priorityplot", "actiondraw._vendor", "acti
 py-modules = ["task_model", "markdown_note_editor", "progress_crypto", "eff_diceware"]
 
 [tool.setuptools.package-data]
-actiondraw = ["qml_ui/**/*.qml", "qml_ui/icons/*.svg", "web/*"]
+actiondraw = ["qml_ui/**/*.qml", "qml_ui/icons/*.svg", "qml_ui/icons/actiondraw.png", "web/*"]
 "actiondraw._vendor" = ["MARK_UPSTREAM.md"]
 "actiondraw._vendor.pyplane" = ["LICENSE", "UPSTREAM.md"]
