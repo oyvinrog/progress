@@ -239,3 +239,37 @@ def test_day_agenda_separates_single_and_multi_day_activities(calendar_ui, app):
     assert not divider.isVisible()
     assert not find(root, 'multiDayAgendaHeading').isVisible()
     overview.setProperty('goalModel', None)
+
+
+def test_week_goal_optional_reminder(project, calendar_ui):
+    pm, tabs, _, _ = project
+    root, _, overview, _, _, click = calendar_ui
+    overview.setProperty('goalModel', tabs)
+    overview.setProperty('projectManager', pm)
+    click('closePlanningMonth')
+    click('addWeekActivity_2032-02-29')
+    name = find(root, 'goalRangeName')
+    name.setProperty('text', 'Call Alex')
+    toggle = find(root, 'goalRangeRemind')
+    assert not toggle.property('checked')
+    click('goalRangeRemind')
+    assert find(root, 'goalReminderDate').property('text') == '2032-02-29'
+    time = find(root, 'goalReminderTime')
+    assert time.property('text') == '09:00'
+    time.setProperty('text', '25:00')
+    click('saveGoalRange')
+    assert find(root, 'goalRangeError').property('visible')
+    assert tabs.tabCount == 1
+    time.setProperty('text', '14:35')
+    click('addAnotherGoalRange')
+    assert tabs.tabCount == 2
+    entry, = pm.getActiveReminders()
+    assert pm.mindmap.links[entry['nodeId']] == tabs.scheduledGoals[0]['id']
+    assert pm.mindmap.reminderData(entry['nodeId'])['reminderAt'] == '2032-02-29 14:35'
+    assert not toggle.property('checked')
+    name.setProperty('text', 'No alert')
+    click('saveGoalRange')
+    assert tabs.tabCount == 3
+    assert len(pm.getActiveReminders()) == 1
+    overview.setProperty('goalModel', None)
+    overview.setProperty('projectManager', None)

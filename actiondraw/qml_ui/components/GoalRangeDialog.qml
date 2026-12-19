@@ -29,6 +29,7 @@ Dialog {
     width: Math.min(360, parent ? parent.width - 16 : 360)
     function refreshName(name) { nameField.text = name }
     function show(goal, selectedDate) {
+        remind.checked = false
         nodeId = ""
         goalId = goal ? goal.id : ""
         nameField.text = goal ? goal.name : ""
@@ -51,6 +52,12 @@ Dialog {
         successMessage = ""
         open()
     }
+    function suggestReminder() {
+        var soon = new Date(Date.now() + 60 * 60 * 1000)
+        var day = Qt.formatDate(soon, "yyyy-MM-dd")
+        reminderDay.text = startField.text > day ? startField.text : day
+        reminderTime.text = startField.text > day ? "09:00" : Qt.formatTime(soon, "HH:mm")
+    }
     function saveRange(addAnother) {
         errorLabel.text = ""
         successMessage = ""
@@ -68,6 +75,16 @@ Dialog {
             return
         }
         if (!dialog.goalModel) return
+        var when = ""
+        if (addingCalendarActivity && remind.checked) {
+            when = reminderDay.text + " " + reminderTime.text.trim()
+            var reminderAt = Date.fromLocaleString(Qt.locale("C"), when, "yyyy-MM-dd HH:mm")
+            if (!(reminderAt.getTime() > Date.now()) || Qt.formatDateTime(reminderAt, "yyyy-MM-dd HH:mm") !== when) {
+                errorLabel.text = "Choose a future reminder date and time (HH:mm)."
+                reminderTime.forceActiveFocus()
+                return
+            }
+        }
         var id = dialog.goalId
         var ok = id ? dialog.goalModel.setGoalRange(id, startField.text, endField.text)
                     : (id = dialog.goalModel.createScheduledGoal(nameField.text, startField.text, endField.text)) !== ""
@@ -78,10 +95,16 @@ Dialog {
         if (!dialog.goalId) {
             var createdName = nameField.text.trim()
             dialog.activityCreated(id, createdName)
+            if (when && !dialog.projectManager.setGoalReminder(id, when)) {
+                dialog.goalId = id
+                errorLabel.text = "Goal added, but the reminder could not be saved. Set it from the goal in the mindmap."
+                return
+            }
             if (!dialog.calendarCreation && dialog.projectManager)
                 dialog.projectManager.switchTab(dialog.goalModel.goalIndex(id))
             if (addAnother && dialog.addingCalendarActivity) {
                 successMessage = "Added ‘" + createdName + "’"
+                remind.checked = false
                 nameField.text = ""
                 nameField.forceActiveFocus()
                 return
@@ -178,6 +201,33 @@ Dialog {
         Button { id: startField; objectName: "goalRangeStart"; Layout.fillWidth: true; Accessible.name: "Choose start date: " + text; onClicked: datePicker.showFor(startField) }
         Label { text: "End date (inclusive)" }
         Button { id: endField; objectName: "goalRangeEnd"; Layout.fillWidth: true; Accessible.name: "Choose end date: " + text; onClicked: datePicker.showFor(endField) }
+        CheckBox {
+            id: remind
+            objectName: "goalRangeRemind"
+            visible: dialog.addingCalendarActivity && !!dialog.projectManager && !!dialog.projectManager.setGoalReminder
+            text: "Remind me"
+            onCheckedChanged: if (checked) dialog.suggestReminder()
+        }
+        RowLayout {
+            visible: remind.visible && remind.checked
+            Button {
+                id: reminderDay
+                objectName: "goalReminderDate"
+                Layout.fillWidth: true
+                Accessible.name: "Choose reminder date: " + text
+                onClicked: datePicker.showFor(reminderDay)
+            }
+            Label { text: "at" }
+            TextField {
+                id: reminderTime
+                objectName: "goalReminderTime"
+                Layout.preferredWidth: 82
+                placeholderText: "HH:mm"
+                Accessible.name: "Reminder time (24-hour)"
+                selectByMouse: true
+                onActiveFocusChanged: if (activeFocus) selectAll()
+            }
+        }
         Label { id: errorLabel; objectName: "goalRangeError"; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#ffaaa0"; visible: text.length > 0 }
         Label { objectName: "goalRangeSuccess"; text: dialog.successMessage; Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: text.length > 0 }
         Button {

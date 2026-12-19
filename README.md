@@ -198,6 +198,11 @@ missed, reopening produces one overdue alert and resumes at the next future
 occurrence. Dismissing an alert does not stop repetition. Moving a recurring
 reminder in the calendar starts its interval from the new date.
 
+When adding a goal from the weekly calendar, check **Remind me** to set a
+one-time alert using the goal name. Adjust the suggested date and local time
+before choosing **Add**. **Add another** keeps the goal dates and clears the
+reminder checkbox for the next goal.
+
 **Waiting Reminders** stays visible above both the canvas and mindmap. Choose
 **Open Node** to reveal the relevant node, even inside a folded branch. The
 right-click menu lets you update or clear its reminder. A month calendar shows
