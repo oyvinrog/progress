@@ -125,6 +125,12 @@ use **Canvas** to switch to that goal's diagram. The goal's **Mindmap** control
 opens or starts its branch, while the sidebar **Mindmap** returns to the full
 project map. **Alt+Left** returns to the previous view.
 
+Choose **Focus** in the mindmap toolbar to open the current map or branch in
+a movable, resizable window without the project sidebar. You can keep several
+maps open, each with its own selection, search, pan, and zoom. Edits and
+undo/redo are shared across windows. Closing a Focus window leaves the
+project open.
+
 To reuse a goal's branch elsewhere, right-click a node, choose **Add goal…**, and
 search for the existing goal. The ↗ reference shows the same children, and edits
 made inside it appear everywhere that branch is used. **Remove goal reference**
@@ -191,6 +197,11 @@ Reminders run while the app and project are open. If several occurrences were
 missed, reopening produces one overdue alert and resumes at the next future
 occurrence. Dismissing an alert does not stop repetition. Moving a recurring
 reminder in the calendar starts its interval from the new date.
+
+When adding a goal from the weekly calendar, check **Remind me** to set a
+one-time alert using the goal name. Adjust the suggested date and local time
+before choosing **Add**. **Add another** keeps the goal dates and clears the
+reminder checkbox for the next goal.
 
 **Waiting Reminders** stays visible above both the canvas and mindmap. Choose
 **Open Node** to reveal the relevant node, even inside a folded branch. The
@@ -406,6 +417,18 @@ pip install -e ".[dev]"
 actiondraw
 ```
 
+Some Linux desktops, especially on Wayland, use the installed launcher to
+find the app switcher icon. The Debian package includes it. If you run from
+source and see a generic icon, run these commands from the repository root
+with the virtual environment active, then restart ActionDraw.
+
+```bash
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 actiondraw/qml_ui/icons/actiondraw.png "$data_dir/icons/hicolor/256x256/apps/actiondraw.png"
+mkdir -p "$data_dir/applications"
+sed "s|^Exec=.*|Exec=\"$(command -v python)\" -m actiondraw|" packaging/actiondraw.desktop > "$data_dir/applications/actiondraw.desktop"
+```
+
 Run the tests with `python -m pytest`.
 
 The mindmap screenshots are captures of the actual QML interface with fictional
@@ -445,5 +468,10 @@ Drag a goal bar to move its period, or drag its first/last edge to resize it.
 The preview shows the dates that will be saved on release; Escape cancels.
 Hover a month arrow during a drag to move across months. On smaller windows,
 scroll the calendar horizontally. **Edit Time Range** offers the same changes
-without dragging. Removing a time range does not delete the goal or change its
-Kanban placement, reminders, or notifications.
+without dragging. Choose **Pick range** and click two dates in either order,
+or use **Single day** to set both dates at once. **From** and **To** adjust
+one end of the range. If you move one past the other, both dates move to
+the selected day. Choose **Save** to apply the changes.
+
+Removing a time range does not delete the goal or change its Kanban placement,
+reminders, or notifications.

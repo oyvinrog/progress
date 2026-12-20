@@ -3,6 +3,7 @@ Name=ActionDraw
 Comment=Visual diagramming and task planning
 Exec=actiondraw
 Icon=actiondraw
+StartupWMClass=actiondraw
 Terminal=false
 Type=Application
 Categories=Office;ProjectManagement;Graphics;

@@ -146,10 +146,7 @@ class MindMapController(QObject):
         self.links = {}
         self.references = {}
         self.text_links = {}
-        self._node_editor = None
         self._clipboard_project = uuid.uuid4().hex
-        self._projection_key = None
-        self._projection_nodes = {}
         self._completed = set()
         self._measure_progress = set()
         self.reminders = {}
@@ -159,19 +156,7 @@ class MindMapController(QObject):
         self.plan_schedules = {}
         self.plan_ranges = {}
         self.causal_diagrams = {}
-        self._date_filter = ""
-        self._activity_filter = ""
-        self._scope_tab = None
-        self._view_selections = {}
-        self._selected = self.map.root.id
-        self._selected_ids = [self._selected]
-        self._selection_anchor = self._selected
-        self._cut_ids = []
-        self._search_query = ''
-        self._priority_filter = 1.0
-        self._drop_cache = None
-        self.sceneChanged.connect(self.clearDropTargets)
-        self.changed.connect(self.clearDropTargets)
+        self._init_view()
         self._undo = []
         self._redo = []
         self._creating_tab = False
@@ -187,6 +172,44 @@ class MindMapController(QObject):
             tab_model.scheduledGoalsChanged.connect(self.sceneChanged)
         self.planChanged.connect(self.sceneChanged)
         self.reconcile()
+
+    def _init_view(self):
+        self._node_editor = None
+        self._projection_key = None
+        self._projection_nodes = {}
+        self._date_filter = ""
+        self._activity_filter = ""
+        self._scope_tab = None
+        self._view_selections = {}
+        self._selected = self.map.root.id
+        self._selected_ids = [self._selected]
+        self._selection_anchor = self._selected
+        self._cut_ids = []
+        self._search_query = ''
+        self._priority_filter = 1.0
+        self._drop_cache = None
+        self.sceneChanged.connect(self.clearDropTargets)
+        self.changed.connect(self.clearDropTargets)
+
+    @Property(str, notify=sceneChanged)
+    def mapTitle(self):
+        return self.calendarFilterText if self.calendarFilterActive else self.view_root.text
+
+    @Property(int, notify=sceneChanged)
+    def goalIndex(self):
+        return self._tab_index(self._scope_tab)
+
+    @Slot(QObject, result=QObject)
+    def createFocusView(self, window):
+        return _FocusView(self, window)
+
+    def _validate_view_selection(self):
+        if not self._is_date_root(self._selected):
+            ids = [key for key in self._selected_ids if self._in_scope(self._find(key))]
+            if not ids or ids != self._selected_ids or self._selected not in ids:
+                self._set_selection(ids or [self.view_root.id])
+        self._cut_ids = [key for key in self._cut_ids if self._find(key)]
+        self._sync_filter_selection()
 
     @property
     def exchange_tabs(self):
@@ -536,6 +559,9 @@ class MindMapController(QObject):
         return next((index for index, tab in enumerate(self._tabs.getAllTabs())
                      if tab.id == tab_id), -1)
 
+    def _notify_plan(self):
+        self.planChanged.emit()
+
     @Property(str, notify=planChanged)
     def planReadyLabel(self):
         count = 0
@@ -662,7 +688,7 @@ class MindMapController(QObject):
             if node_id in self.plan_ranges and node_id in payload.get('plan_ranges', {}):
                 payload['plan_ranges'][node_id] = copy.deepcopy(self.plan_ranges[node_id])
         self.changed.emit()
-        self.planChanged.emit()
+        self._notify_plan()
 
     def _plan_placement(self, node_id):
         tab_index = self._tab_index(self.links.get(node_id))
@@ -724,7 +750,7 @@ class MindMapController(QObject):
             return True
         self._kanban[node_id] = placement
         self.changed.emit()
-        self.planChanged.emit()
+        self._notify_plan()
         return True
 
     @Slot(str, int, result=bool)
@@ -746,7 +772,7 @@ class MindMapController(QObject):
             return False
         del self._kanban[node_id]
         self.changed.emit()
-        self.planChanged.emit()
+        self._notify_plan()
         return True
 
     @Slot(result='QVariantList')
@@ -817,14 +843,10 @@ class MindMapController(QObject):
         self.causal_diagrams = {key: value for key, value in self.causal_diagrams.items() if key in nodes}
         self._kanban = {key: value for key, value in self._kanban.items()
                         if key in nodes and key not in self.links}
-        self._selected_ids = [key for key in self._selected_ids if self._in_scope(self._find(key))]
-        if not self._selected_ids or self._selected not in self._selected_ids:
-            self._set_selection(self._selected_ids or [self.view_root.id])
-        self._cut_ids = [key for key in self._cut_ids if key in nodes]
-        self._sync_filter_selection()
+        self._validate_view_selection()
         self.sceneChanged.emit()
         self.changed.emit()
-        self.planChanged.emit()
+        self._notify_plan()
 
     def to_dict(self):
         return {'version': 1, 'xml': dumps(self.map).decode('utf-8'),
@@ -994,7 +1016,7 @@ class MindMapController(QObject):
         self._cut_ids = []
         self.reconcile()
         self.resetView.emit()
-        self.planChanged.emit()
+        self._notify_plan()
 
     def migrate_causal_diagrams(self):
         """Consume legacy tab graphs only after canonical tab roots exist."""
@@ -2129,7 +2151,7 @@ class MindMapController(QObject):
         self.changed.emit()
         if (before.get('kanban', {}) != self._kanban
                 or before.get('plan_schedules', {}) != self.plan_schedules):
-            self.planChanged.emit()
+            self._notify_plan()
         return True
 
     def add_siblings(self, parent_id, titles):
@@ -2840,3 +2862,83 @@ class MindMapController(QObject):
         tab_id = self._tab_id(self._find(node_id))
         if tab_id and not (self.tabScoped and node_id == self.view_root.id):
             self.tabActivated.emit(tab_id)
+
+
+def _project_field(name):
+    """Forward replacements as well as mutations, including undo and rollback."""
+    return property(lambda view: getattr(view._project, name),
+                    lambda view, value: setattr(view._project, name, value))
+
+
+class _FocusView(MindMapController):
+    """A window-local viewport and editor over the project's live document."""
+
+    invalidated = Signal()
+    map = _project_field("map")
+    links = _project_field("links")
+    references = _project_field("references")
+    text_links = _project_field("text_links")
+    _clipboard_project = _project_field("_clipboard_project")
+    _completed = _project_field("_completed")
+    _measure_progress = _project_field("_measure_progress")
+    reminders = _project_field("reminders")
+    deadlines = _project_field("deadlines")
+    _bookmarks = _project_field("_bookmarks")
+    _kanban = _project_field("_kanban")
+    plan_schedules = _project_field("plan_schedules")
+    plan_ranges = _project_field("plan_ranges")
+    causal_diagrams = _project_field("causal_diagrams")
+    _undo = _project_field("_undo")
+    _redo = _project_field("_redo")
+    _creating_tab = _project_field("_creating_tab")
+    _changing_tabs = _project_field("_changing_tabs")
+    exchange_tabs = _project_field("exchange_tabs")
+
+    def __init__(self, project, window):
+        QObject.__init__(self, window)
+        self._project = project
+        self._tabs = project._tabs
+        self._init_view()
+        self._scope_tab = project._scope_tab
+        self._date_filter = project._date_filter
+        self._activity_filter = project._activity_filter
+        self._priority_filter = project._priority_filter
+        self._restore_selection(project._selection_state())
+        self._syncing = False
+        project.loading.connect(self.loading)
+        project.loading.connect(self.invalidated)
+        project.clipboardChanged.connect(self.clipboardChanged)
+        project.sceneChanged.connect(self._receive_scene)
+        self.sceneChanged.connect(self._publish_scene)
+        project.planChanged.connect(self.planChanged)
+        self.historyRestored.connect(project.historyRestored)
+        self.errorOccurred.connect(project.errorOccurred)
+        self.tabActivated.connect(project.tabActivated)
+        self.parentContextRequested.connect(project.parentContextRequested)
+
+    def _notify_plan(self):
+        self._project.planChanged.emit()
+
+    def _receive_scene(self):
+        if self._syncing:
+            return
+        if ((self._scope_tab and self._scope_tab not in self.links.values())
+                or (self._activity_filter and self._activity_node() is None)):
+            self.invalidated.emit()
+            return
+        self._refresh(self)
+
+    def _publish_scene(self):
+        if not self._syncing:
+            self._refresh(self._project)
+
+    def _refresh(self, target):
+        # A synchronous relay lets other windows update without echoing the
+        # change back to its origin or sharing selection/search notifications.
+        self._syncing = True
+        try:
+            target._validate_view_selection()
+            target.sceneChanged.emit()
+            target.changed.emit()
+        finally:
+            self._syncing = False

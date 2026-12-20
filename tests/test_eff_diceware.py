@@ -35,15 +35,18 @@ def test_wordlist_contains_only_lowercase_alpha():
         assert word.isalpha() or "-" in word or "'" in word, f"unexpected chars in: {word}"
 
 
-def test_generate_returns_correct_word_count():
+def test_generate_returns_correct_word_count(monkeypatch):
+    # EFF entries can contain the default separator, so compare the full phrase.
+    monkeypatch.setattr(eff_diceware, "_WORDLIST", ["t-shirt"])
     for n in (4, 6, 8):
         passphrase, _bits = generate_passphrase(num_words=n)
-        assert len(passphrase.split("-")) == n
+        assert passphrase == "-".join(["t-shirt"] * n)
 
 
-def test_generate_minimum_is_four_words():
+def test_generate_minimum_is_four_words(monkeypatch):
+    monkeypatch.setattr(eff_diceware, "_WORDLIST", ["yo-yo"])
     passphrase, _bits = generate_passphrase(num_words=2)
-    assert len(passphrase.split("-")) == 4
+    assert passphrase == "-".join(["yo-yo"] * 4)
 
 
 def test_generate_entropy_bits_correct():

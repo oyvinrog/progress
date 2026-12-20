@@ -3153,6 +3153,11 @@ class ProjectManager(QObject):
             self._save_after_reminder()
 
     @Slot(str, str, result=bool)
+    def setGoalReminder(self, goal_id, reminder_at):
+        node = next((key for key, value in self.mindmap.links.items() if value == goal_id), None)
+        return node is not None and self.setMindmapReminder(node, reminder_at)
+
+    @Slot(str, str, result=bool)
     @Slot(str, str, bool, result=bool)
     @Slot(str, str, bool, "QVariantMap", result=bool)
     def setMindmapReminder(self, node_id: str, reminder_at_str: str, send_notification: bool = False, repeat=None) -> bool:

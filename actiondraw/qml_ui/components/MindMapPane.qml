@@ -5,6 +5,11 @@ import QtQuick.Layouts 1.15
 
 FocusScope {
     id: pane
+    signal focusRequested()
+    property bool detached: false
+    readonly property int toolTabIndex: detached && controller && controller.goalIndex >= 0
+        ? controller.goalIndex : (tabModel ? tabModel.currentTabIndex : -1)
+    onToolTabIndexChanged: refreshAssessment()
     signal assessmentRequested()
     signal actionPaintRequested()
     signal causalDiagramRequested(string nodeId)
@@ -13,8 +18,8 @@ FocusScope {
     property int assessmentLevel: 0
     property bool toolDialogOpen: false
     function refreshAssessment() {
-        assessmentLevel = tabModel && tabModel.currentTabIndex >= 0
-            ? tabModel.getAssessmentLevel(tabModel.currentTabIndex) : 0
+        assessmentLevel = tabModel && toolTabIndex >= 0
+            ? tabModel.getAssessmentLevel(toolTabIndex) : 0
     }
     Component.onCompleted: {
         refreshAssessment()
@@ -25,7 +30,7 @@ FocusScope {
         function onCurrentTabChanged() { pane.refreshAssessment() }
         function onCurrentTabIndexChanged() { pane.refreshAssessment() }
         function onAssessmentChanged(tabIndex) {
-            if (tabIndex === pane.tabModel.currentTabIndex) pane.refreshAssessment()
+            if (tabIndex === pane.toolTabIndex) pane.refreshAssessment()
         }
     }
     onToolDialogOpenChanged: if (!toolDialogOpen && visible) Qt.callLater(focusMap)
@@ -47,7 +52,7 @@ FocusScope {
         enabled: !!pane.tabModel && pane.tabModel.currentTabIndex >= 0
         Accessible.name: label
         ToolTip.visible: hovered && pane.activeNodeDrag === null
-        readonly property string toolTipText: label + " — " + (pane.tabModel ? pane.tabModel.currentTabName : "")
+        readonly property string toolTipText: label + " — " + (pane.detached && pane.controller.tabScoped ? pane.controller.mapTitle : (pane.tabModel ? pane.tabModel.currentTabName : ""))
         ToolTip.text: toolTipText
         contentItem: Row {
             spacing: 6
@@ -318,7 +323,7 @@ FocusScope {
         RowLayout {
             id: mindmapToolbar
             objectName: "mindmapToolbar"
-            readonly property bool compactTools: width < assessmentTool.labeledWidth + paintTool.labeledWidth + causalTool.labeledWidth + wanderingTool.implicitWidth + 5 + actionsButton.implicitWidth + (canvasButton.visible ? canvasButton.implicitWidth + 5 : 0) + (parentButton.visible ? parentButton.implicitWidth + 5 : 0) + 490
+            readonly property bool compactTools: width < assessmentTool.labeledWidth + paintTool.labeledWidth + causalTool.labeledWidth + wanderingTool.implicitWidth + 5 + actionsButton.implicitWidth + (canvasButton.visible ? canvasButton.implicitWidth + 5 : 0) + (parentButton.visible ? parentButton.implicitWidth + 5 : 0) + (focusButton.visible ? focusButton.implicitWidth + 5 : 0) + 490
             Layout.fillWidth: true
             spacing: 5
             Button {
@@ -455,6 +460,16 @@ FocusScope {
                         if (!pane.controller.editorVisible && !helpDialog.visible && !deadlineDialog.visible && !nodeGoalRangeDialog.visible && !pane.reminderDialogOpen) pane.focusMap()
                     })
                 }
+            }
+            Button {
+                id: focusButton
+                objectName: "mindmapFocusButton"
+                text: "Focus"
+                visible: !pane.detached
+                enabled: !!pane.controller
+                ToolTip.visible: hovered && pane.activeNodeDrag === null
+                ToolTip.text: "Open this map in a separate window"
+                onClicked: { pane.focusMap(); pane.focusRequested() }
             }
             CompanionButton {
                 id: assessmentTool

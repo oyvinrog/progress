@@ -6,6 +6,7 @@ import os
 import sys
 
 from PySide6.QtCore import QUrl
+from PySide6.QtGui import QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
 from .model import DiagramModel
@@ -83,9 +84,19 @@ def main() -> int:
 
     smoke_mode = "--smoke" in sys.argv or os.environ.get("ACTIONDRAW_SMOKE") == "1"
 
+    if sys.platform == "win32":
+        # Give the taskbar a stable identity before Qt creates any windows.
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("oyvinrog.ActionDraw")
+
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
+
+    app.setApplicationName("actiondraw")
+    app.setDesktopFileName("actiondraw")
+    app.setWindowIcon(QIcon(str(QML_DIR / "icons" / "actiondraw.png")))
 
     task_model = TaskModel()
     diagram_model = DiagramModel(task_model=task_model)

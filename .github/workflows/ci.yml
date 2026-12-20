@@ -22,8 +22,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libpcsclite-dev pcscd pkg-config swig
+          # All dependencies come from Ubuntu. Skip third-party feeds on the runner.
+          ubuntu_apt=(sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          "${ubuntu_apt[@]}" update
+          "${ubuntu_apt[@]}" install -y libegl1 libgl1 libpcsclite-dev pcscd pkg-config swig
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip

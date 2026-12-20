@@ -474,3 +474,68 @@ def test_agenda_goal_actions_update_calendar(calendar_ui, app):
     assert find(root, 'reminderDay_2032-03-02').property('goalsCount') == 0
     assert tabs.tabCount == 2
     overview.setProperty('goalModel', None)
+
+
+def test_edit_range_preview_cancel_and_single_day(calendar_ui):
+    root, _, overview, _, _, click = calendar_ui
+    tabs = TabModel()
+    tabs.addTab("Main")
+    tabs.createScheduledGoal("Launch", "2032-03-01", "2032-03-07")
+    overview.setProperty("goalModel", tabs)
+    dialog = overview.findChild(QObject, "goalRangeDialog")
+    dialog.show(tabs.scheduledGoals[0], "")
+    picker = dialog.findChild(QObject, "goalDatePicker")
+    start = dialog.findChild(QObject, "goalRangeStart")
+    end = dialog.findChild(QObject, "goalRangeEnd")
+
+    click("goalPickRange")
+    assert find(root, "goalDateDay_4").property("inRange")
+    click("goalDateDay_3")
+    assert picker.property("visible")
+    click("goalDatePreviousMonth")
+    day = find(root, "goalDateDay_28")
+    QTest.mouseMove(root, day.mapToScene(day.boundingRect().center()).toPoint())
+    QTest.qWait(30)
+    assert find(root, "goalDateDay_29").property("inRange")
+    assert day.property("highlighted")
+    click("goalDateCancel")
+    assert (start.property("text"), end.property("text")) == ("2032-03-01", "2032-03-07")
+
+    click("goalPickRange")
+    click("goalDateDay_3")
+    click("goalDatePreviousMonth")
+    click("goalDateDay_28")
+    assert not picker.property("visible")
+    assert (start.property("text"), end.property("text")) == ("2032-02-28", "2032-03-03")
+    click("goalPickSingle")
+    click("goalDateDay_29")
+    assert start.property("text") == end.property("text") == "2032-02-29"
+    assert tabs.scheduledGoals[0]["startDate"] == "2032-03-01"
+    click("saveGoalRange")
+    goal = tabs.scheduledGoals[0]
+    assert goal["startDate"] == goal["endDate"] == "2032-02-29"
+    overview.setProperty("goalModel", None)
+
+
+def test_date_picker_keeps_endpoints_ordered(calendar_ui):
+    root, _, overview, _, _, click = calendar_ui
+    dialog = overview.findChild(QObject, "goalRangeDialog")
+    dialog.show(None, "2032-02-15")
+    start = dialog.findChild(QObject, "goalRangeStart")
+    end = dialog.findChild(QObject, "goalRangeEnd")
+
+    click("goalRangeStart")
+    click("goalDateDay_20")
+    assert start.property("text") == end.property("text") == "2032-02-20"
+    click("goalRangeEnd")
+    click("goalDateDay_10")
+    assert start.property("text") == end.property("text") == "2032-02-10"
+
+    click("goalPickRange")
+    click("goalDateDay_11")
+    click("goalDateDay_17")
+    assert (start.property("text"), end.property("text")) == ("2032-02-11", "2032-02-17")
+    click("goalPickSingle")
+    today = dialog.findChild(QObject, "goalDatePicker").property("today")
+    click("goalDateToday")
+    assert start.property("text") == end.property("text") == today

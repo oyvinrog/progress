@@ -89,6 +89,7 @@ def test_mcp_runtime_and_dependencies_are_removed():
 def test_desktop_entry_uses_packaged_icon_name():
     desktop_entry = Path("packaging/actiondraw.desktop").read_text(encoding="utf-8")
     assert "Icon=actiondraw" in desktop_entry
+    assert "StartupWMClass=actiondraw" in desktop_entry
 
 
 def test_debian_icon_assets_exist():
@@ -139,3 +140,23 @@ def test_mindmap_svg_assets_are_valid_and_included_in_distributions():
         svg = ET.parse(icon).getroot()
         assert svg.tag == '{http://www.w3.org/2000/svg}svg'
         assert svg.get('viewBox') == '0 0 24 24'
+
+
+def test_actiondraw_startup_icon():
+    import subprocess
+    import sys
+
+    # Isolate the process-wide desktop identity from the shared Qt test app.
+    subprocess.run(
+        [sys.executable, "-c", """
+from PySide6.QtWidgets import QApplication
+from actiondraw.ui import main
+
+app = QApplication(["actiondraw"])
+assert main() == 0
+assert app.applicationName() == app.desktopFileName() == "actiondraw"
+assert not app.windowIcon().pixmap(32, 32).isNull()
+""", "--smoke"],
+        check=True,
+        timeout=30,
+    )

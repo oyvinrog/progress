@@ -314,6 +314,88 @@ ApplicationWindow {
         return minutes.toFixed(1) + "m"
     }
 
+    Component {
+        id: focusWindowComponent
+        ApplicationWindow {
+            id: focusWindow
+            objectName: "mindmapFocusWindow"
+            transientParent: null
+            width: Math.max(minimumWidth, Math.min(root.width, 1000))
+            height: Math.max(minimumHeight, Math.min(root.height, 740))
+            minimumWidth: 640
+            minimumHeight: 360
+            color: root.color
+            font: root.font
+            readonly property var view: mindmapController.createFocusView(focusWindow)
+            title: view.mapTitle + " — ActionDraw Focus"
+
+            function showMain(useGoal) {
+                if (useGoal && view.goalIndex >= 0 && view.goalIndex !== root.tabModelRef.currentTabIndex)
+                    root.projectManagerRef.switchTab(view.goalIndex)
+                if (root.visibility === Window.Minimized) root.showNormal()
+                root.raise()
+                root.requestActivate()
+            }
+
+            onVisibleChanged: if (!visible) {
+                view.closeNodeEditor()
+                destroy()
+            }
+            Connections {
+                target: root
+                function onVisibleChanged() { if (!root.visible) focusWindow.close() }
+            }
+            Connections {
+                target: focusWindow.view
+                function onInvalidated() { focusWindow.close() }
+                function onTabActivated() { focusWindow.showMain(false) }
+                function onParentContextRequested() { focusWindow.showMain(false) }
+                function onErrorOccurred() { focusWindow.showMain(false) }
+            }
+            Shortcut {
+                sequence: "Ctrl+S"
+                onActivated: {
+                    if (!projectManager.hasCurrentFile()) focusWindow.showMain(false)
+                    root.performSave()
+                }
+            }
+            MindMapPane {
+                id: focusedMap
+                objectName: "focusedMindmapPane"
+                anchors.fill: parent
+                detached: true
+                controller: focusWindow.view
+                tabModel: root.tabModelRef
+                toolDialogOpen: mindmapPane.toolDialogOpen
+                reminderDialogOpen: mindmapPane.reminderDialogOpen
+                onAssessmentRequested: { focusWindow.showMain(true); mindmapPane.assessmentRequested() }
+                onActionPaintRequested: { focusWindow.showMain(true); mindmapPane.actionPaintRequested() }
+                onCanvasRequested: { focusWindow.showMain(true); mindmapPane.canvasRequested() }
+                onThoughtWanderingRequested: { focusWindow.showMain(false); mindmapPane.thoughtWanderingRequested() }
+                onCausalDiagramRequested: function(nodeId) {
+                    root.openNodeCausalModelWindow(controller.sourceNodeId(nodeId))
+                }
+                onBranchOpmlExportRequested: function(nodeId) {
+                    focusWindow.showMain(false)
+                    mindmapPane.branchOpmlExportRequested(controller.sourceNodeId(nodeId))
+                }
+                onReminderRequested: function(nodeId) {
+                    focusWindow.showMain(false)
+                    mindmapPane.reminderRequested(controller.sourceNodeId(nodeId))
+                }
+                onQuickReminderRequested: function(nodeId, minutes) {
+                    mindmapPane.quickReminderRequested(controller.sourceNodeId(nodeId), minutes)
+                }
+                onRecurringReminderRequested: function(nodeId, interval, unit) {
+                    mindmapPane.recurringReminderRequested(controller.sourceNodeId(nodeId), interval, unit)
+                }
+                onClearReminderRequested: function(nodeId) {
+                    mindmapPane.clearReminderRequested(controller.sourceNodeId(nodeId))
+                }
+            }
+        }
+    }
+
     function performSave() {
         if (!projectManager) {
             return false
@@ -1382,6 +1464,13 @@ ApplicationWindow {
 
         MindMapPane {
             id: mindmapPane
+            onFocusRequested: {
+                var win = focusWindowComponent.createObject(root)
+                if (win) {
+                    win.show()
+                    win.requestActivate()
+                }
+            }
             objectName: "mindmapPane"
             tabModel: root.tabModelRef
             toolDialogOpen: dialogs.assessmentDialog.visible
